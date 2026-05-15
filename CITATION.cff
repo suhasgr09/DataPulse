@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+title: Jasus-Pulse
+message: "If you use this software, please cite it as below."
+authors:
+  - family-names: Gorur Ravi Kumar
+    given-names: Suhas
+version: 0.1.0
+date-released: 2026-05-13
+url: "https://github.com/suhasgr09/jasus-pulse"

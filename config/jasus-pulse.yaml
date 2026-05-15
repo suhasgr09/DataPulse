@@ -1,0 +1,38 @@
+jasus-pulse:
+  version: "1.0"
+
+storage:
+  backend: sqlite
+  path: ./jasus-pulse.db
+  retention_days: 90
+
+detection:
+  warmup_runs: 20
+  sensitivity: normal
+  temporal_stratification: true
+  novelty_detection: true
+  sensitivity_levels:
+    tight:
+      warning_threshold: 0.4
+      critical_threshold: 0.65
+    normal:
+      warning_threshold: 0.5
+      critical_threshold: 0.75
+    loose:
+      warning_threshold: 0.65
+      critical_threshold: 0.85
+
+ai:
+  provider: claude
+  model: claude-sonnet-4-6
+  max_tokens: 500
+  temperature: 0.1
+  fallback_to_template: true
+
+alerting:
+  rate_limit:
+    max_alerts_per_hour: 10
+    cooldown_minutes: 30
+  channels: []
+
+pipelines: {}

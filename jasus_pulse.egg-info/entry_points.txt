@@ -1,0 +1,2 @@
+[console_scripts]
+jasus-pulse = jasus_pulse.cli.main:cli

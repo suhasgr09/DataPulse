@@ -1,0 +1,1369 @@
+# Jasus-Pulse — GitHub Copilot Build Prompts
+## ETL-Agnostic Python Anomaly Detection Framework
+### github.com/suhasgr09/jasus-pulse
+### claude-sonnet-4-6 | Python 3.12 | FastAPI | Anthropic SDK
+
+---
+
+## PROJECT OVERVIEW
+
+Jasus-Pulse is an open source Python framework for ETL-agnostic data pipeline
+anomaly detection. It plugs into any ETL tool (Databricks, Airflow, dbt, ADF,
+AWS Glue, pandas) with 2 lines of code, learns normal pipeline behavior, and
+detects anomalies automatically using AI — without requiring threshold
+configuration.
+
+Core concept:
+  Any ETL Tool → Jasus-Pulse SDK → Learns baseline → Detects anomaly → Alerts
+
+Three usage patterns:
+  1. Python decorator (simplest — wrap existing functions)
+  2. Context manager (staged checkpoints within a pipeline)
+  3. Direct SDK (maximum flexibility)
+
+Run these prompts in order. Each builds on the previous.
+After each prompt, test before moving to the next.
+
+---
+---
+
+## PROMPT 1 — PROJECT STRUCTURE & SETUP
+
+Create a Python package called jasus-pulse with the following complete
+directory structure:
+
+jasus-pulse/
+├── jasus-pulse/
+│   ├── __init__.py
+│   ├── models.py                 # All Pydantic data models
+│   ├── config.py                 # Configuration loader
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── collector.py          # Metric collection
+│   │   ├── baseline.py           # Baseline learning engine
+│   │   ├── detector.py           # Anomaly scoring
+│   │   ├── explainer.py          # LLM explanation router
+│   │   └── orchestrator.py       # Main coordinator
+│   ├── connectors/
+│   │   ├── __init__.py
+│   │   ├── base.py               # Abstract connector
+│   │   ├── generic.py            # Python/pandas connector
+│   │   ├── databricks.py         # Databricks connector
+│   │   ├── airflow.py            # Apache Airflow connector
+│   │   ├── dbt.py                # dbt connector
+│   │   ├── glue.py               # AWS Glue connector
+│   │   └── prefect.py            # Prefect connector
+│   ├── storage/
+│   │   ├── __init__.py
+│   │   ├── base.py               # Abstract storage
+│   │   ├── sqlite.py             # SQLite (default)
+│   │   ├── postgres.py           # PostgreSQL
+│   │   └── cosmos.py             # Azure Cosmos DB
+│   ├── alerting/
+│   │   ├── __init__.py
+│   │   ├── base.py               # Abstract alerter
+│   │   ├── slack.py              # Slack alerts
+│   │   ├── teams.py              # Microsoft Teams
+│   │   ├── pagerduty.py          # PagerDuty
+│   │   ├── email.py              # SMTP email
+│   │   └── webhook.py            # Generic webhook
+│   ├── ai/
+│   │   ├── __init__.py
+│   │   ├── base_explainer.py     # Abstract explainer
+│   │   ├── claude_explainer.py   # Claude Sonnet 4.6
+│   │   ├── openai_explainer.py   # OpenAI fallback
+│   │   └── template_explainer.py # No-API fallback
+│   ├── api/
+│   │   ├── __init__.py
+│   │   ├── server.py             # FastAPI dashboard server
+│   │   └── routes.py             # API routes
+│   └── cli/
+│       ├── __init__.py
+│       └── main.py               # Click CLI
+├── tests/
+│   ├── conftest.py
+│   ├── test_collector.py
+│   ├── test_baseline.py
+│   ├── test_detector.py
+│   ├── test_explainer.py
+│   └── test_connectors.py
+├── config/
+│   └── jasus-pulse.yaml          # Default configuration
+├── examples/
+│   ├── quickstart.py
+│   ├── databricks_example.py
+│   └── airflow_example.py
+├── pyproject.toml
+├── .env.example
+├── CONTRIBUTING.md
+├── CITATION.cff
+└── README.md
+
+Create pyproject.toml with:
+  name = "jasus-pulse"
+  version = "0.1.0"
+  description = "ETL-agnostic anomaly detection for data pipelines"
+  python requires = ">=3.12"
+
+  Core dependencies:
+    pandas>=2.0, numpy>=1.25, scipy>=1.11, anthropic>=0.25,
+    fastapi>=0.100, uvicorn, pyyaml, click, rich, sqlalchemy>=2.0,
+    pydantic>=2.0, python-dotenv, httpx
+
+  Optional dependencies:
+    databricks = ["databricks-sdk"]
+    airflow = ["apache-airflow>=2.7"]
+    dbt = ["dbt-core>=1.7"]
+    postgres = ["psycopg2-binary"]
+    all = [all of the above combined]
+
+  CLI entry point:
+    jasus-pulse = "jasus-pulse.cli.main:cli"
+
+Create .env.example:
+  ANTHROPIC_API_KEY=your_key_here
+  OPENAI_API_KEY=optional_fallback_key
+  SLACK_WEBHOOK_URL=optional_slack_webhook
+  PAGERDUTY_API_KEY=optional_pagerduty_key
+  JASUS_PULSE_DB_PATH=./jasus-pulse.db
+
+Create CITATION.cff:
+  cff-version: 1.2.0
+  title: Jasus-Pulse
+  message: "If you use this software, please cite it as below."
+  authors:
+    - family-names: Gorur Ravi Kumar
+      given-names: Suhas
+  version: 0.1.0
+  date-released: 2026-05-13
+  url: "https://github.com/suhasgr09/jasus-pulse"
+
+Create jasus-pulse/__init__.py that exports:
+  Jasus-Pulse (main class with decorator and context manager)
+  Jasus-PulseClient (direct SDK)
+  monitor (decorator shorthand)
+  __version__ = "0.1.0"
+
+Print "Jasus-Pulse project structure created" when done.
+
+---
+---
+
+## PROMPT 2 — DATA MODELS (models.py)
+
+Create jasus-pulse/models.py with all Pydantic v2 data models.
+
+TemporalContext model:
+  - hour_of_day: int  (0-23)
+  - day_of_week: int  (0=Monday, 6=Sunday)
+  - is_business_hours: bool  (Monday-Friday 9am-6pm)
+  - settlement_cycle_position: str  ("start" if hour < 10,
+    "end" if hour >= 16, "middle" otherwise)
+  - stratum: str  (computed property: f"{day_of_week}_{hour_of_day // 4}")
+    This gives 6 time windows per day × 7 days = 42 strata
+
+PipelineSnapshot model:
+  - snapshot_id: str  (UUID, auto-generated)
+  - pipeline_name: str
+  - stage: str  (e.g. "extract", "transform", "load", or "full")
+  - timestamp: datetime  (auto-set to utcnow)
+  - temporal_context: TemporalContext  (auto-populated from timestamp)
+  - metrics: dict[str, Any]  (flexible metric storage)
+  - run_id: Optional[str]  (external run identifier if provided)
+  - tags: dict[str, str]  (optional key-value metadata)
+
+MetricStats model:
+  - mean: float
+  - std: float
+  - p5: float
+  - p95: float
+  - trend_slope: float  (positive = growing, negative = shrinking)
+  - observation_count: int
+  - last_updated: datetime
+
+Baseline model:
+  - pipeline_name: str
+  - stage: str
+  - stratum: str
+  - per_metric_stats: dict[str, MetricStats]
+  - training_count: int
+  - is_reliable: bool  (True when training_count >= 20)
+  - last_updated: datetime
+  - drift_detected: bool  (True if recent abrupt drift flagged)
+
+  computed property warmup_progress: float
+    returns min(training_count / 20, 1.0)
+
+MetricDeviation model:
+  - metric_name: str
+  - current_value: float
+  - baseline_mean: float
+  - baseline_std: float
+  - deviation_pct: float
+  - z_score: float
+  - direction: Literal["above", "below", "unchanged"]
+
+AnomalyResult model:
+  - result_id: str  (UUID, auto-generated)
+  - pipeline_name: str
+  - stage: str
+  - timestamp: datetime
+  - composite_score: float  (0.0 to 1.0)
+  - severity: Literal["NORMAL", "WARNING", "CRITICAL"]
+  - per_metric_scores: dict[str, float]
+  - top_contributors: list[MetricDeviation]  (top 3)
+  - is_novel: bool
+  - baseline_reliable: bool
+  - warmup_progress: Optional[float]
+  - run_id: Optional[str]
+
+  computed property is_anomaly: bool
+    returns severity != "NORMAL"
+
+Explanation model:
+  - explanation_id: str  (UUID)
+  - anomaly_result_id: str
+  - summary: str  (2-3 sentences)
+  - primary_issue: str  (1 sentence, the most important metric)
+  - suggested_action: str  (1 specific investigation step)
+  - confidence: float  (0.0 to 1.0)
+  - source: Literal["claude", "openai", "template"]
+  - generated_at: datetime
+
+AlertRecord model:
+  - alert_id: str  (UUID)
+  - pipeline_name: str
+  - severity: str
+  - channel: str
+  - sent_at: datetime
+  - acknowledged: bool
+  - acknowledged_at: Optional[datetime]
+
+Jasus-PulseConfig model (loaded from jasus_pulse.yaml):
+  - storage_backend: str  ("sqlite", "postgres", "cosmos")
+  - storage_path: str  (for sqlite)
+  - warmup_runs: int  (default 20)
+  - default_sensitivity: str  ("tight", "normal", "loose")
+  - ai_provider: str  ("claude", "openai", "template", "none")
+  - ai_model: str  (default "claude-sonnet-4-6")
+  - fallback_to_template: bool  (default True)
+  - alerting_channels: list[dict]
+  - pipeline_overrides: dict[str, dict]
+
+All models: use model_config = ConfigDict(frozen=False)
+All models with UUIDs: default_factory=lambda: str(uuid.uuid4())
+All models with timestamps: default_factory=datetime.utcnow
+
+---
+---
+
+## PROMPT 3 — CONFIGURATION LOADER (config.py)
+
+Create jasus-pulse/config.py and config/jasus-pulse.yaml.
+
+config/jasus-pulse.yaml default content:
+
+jasus-pulse:
+  version: "1.0"
+
+storage:
+  backend: sqlite
+  path: ./jasus-pulse.db
+  retention_days: 90
+
+detection:
+  warmup_runs: 20
+  sensitivity: normal
+  temporal_stratification: true
+  novelty_detection: true
+  sensitivity_levels:
+    tight:
+      warning_threshold: 0.4
+      critical_threshold: 0.65
+    normal:
+      warning_threshold: 0.5
+      critical_threshold: 0.75
+    loose:
+      warning_threshold: 0.65
+      critical_threshold: 0.85
+
+ai:
+  provider: claude
+  model: claude-sonnet-4-6
+  max_tokens: 500
+  temperature: 0.1
+  fallback_to_template: true
+
+alerting:
+  rate_limit:
+    max_alerts_per_hour: 10
+    cooldown_minutes: 30
+  channels: []
+
+pipelines: {}
+
+Jasus-PulseConfig class in config.py:
+  - load(config_path=None) classmethod:
+    Search order: explicit path, ./jasus-pulse.yaml,
+    ~/.jasus-pulse/config.yaml, package defaults
+    Merge with environment variables:
+      JASUS_PULSE_AI_PROVIDER overrides ai.provider
+      JASUS_PULSE_DB_PATH overrides storage.path
+      JASUS_PULSE_SENSITIVITY overrides detection.sensitivity
+    Return Jasus-PulseConfig model
+
+  - get_pipeline_sensitivity(pipeline_name) → str:
+    Check pipelines override dict first, fall back to default
+
+  - get_pipeline_criticality(pipeline_name) → str:
+    Return "high", "medium", or "low"
+
+  - get_sensitivity_thresholds(sensitivity_level) → dict:
+    Return warning and critical thresholds for given level
+
+Also create config loader that auto-loads .env file on import
+using python-dotenv.
+
+---
+---
+
+## PROMPT 4 — METRIC COLLECTOR (core/collector.py)
+
+Create jasus-pulse/core/collector.py.
+
+MetricCollector class:
+
+__init__(self, config: Jasus-PulseConfig):
+  Store config reference
+
+collect(self, pipeline_name: str, stage: str,
+        **metrics) -> PipelineSnapshot:
+  Create PipelineSnapshot from keyword arguments
+  Auto-populate temporal_context from current UTC time
+  Store raw metrics as-is in the metrics dict
+  Return the snapshot (does NOT store — storage is separate)
+
+collect_from_dataframe(self, df: pd.DataFrame, pipeline_name: str,
+                       stage: str, key_columns: list = None,
+                       **extra_metrics) -> PipelineSnapshot:
+  Auto-extract these metrics from a pandas DataFrame:
+    row_count: int = len(df)
+    column_count: int = len(df.columns)
+    schema_hash: str = hash of sorted column names + dtypes
+    null_rate: dict = {col: df[col].isnull().mean() for col in df}
+    total_null_rate: float = df.isnull().mean().mean()
+    For each numeric column:
+      {col}_mean, {col}_std, {col}_min, {col}_max,
+      {col}_p5, {col}_p95
+    For each categorical column (object/category dtype):
+      {col}_cardinality: int = df[col].nunique()
+      {col}_top_value_rate: float = df[col].value_counts().iloc[0] / len(df)
+        if not empty
+    If key_columns provided:
+      {col}_null_rate for each key column (monitored more closely)
+  Merge extra_metrics into metrics dict
+  Return PipelineSnapshot
+
+collect_from_spark(self, df, pipeline_name: str,
+                   stage: str, **extra_metrics) -> PipelineSnapshot:
+  Same as collect_from_dataframe but using Spark DataFrame API:
+    row_count: df.count()
+    column_count: len(df.columns)
+    For numeric columns: use df.select(F.mean, F.stddev, F.min, F.max)
+    For string columns: use df.select(F.countDistinct)
+  Handle ImportError for pyspark gracefully with clear message
+
+_compute_schema_hash(df) -> str:
+  sha256 of sorted list of "colname:dtype" strings
+  Use hashlib.sha256
+
+All methods: add timing - record collection_duration_ms in metrics
+All methods: never raise exceptions - catch all errors, log warning,
+  return snapshot with whatever metrics were successfully collected
+
+---
+---
+
+## PROMPT 5 — BASELINE ENGINE (core/baseline.py)
+
+Create jasus-pulse/core/baseline.py.
+
+BaselineEngine class:
+
+__init__(self, storage, config: Jasus-PulseConfig):
+  Store references. Initialize CUSUM state tracker dict.
+
+update(self, snapshot: PipelineSnapshot) -> dict:
+  Store snapshot metrics in time-series storage
+  Retrieve all snapshots for this pipeline/stage/stratum
+    (last 90 days, same stratum)
+  If count >= 3: recompute MetricStats for each metric:
+    mean = np.mean(values)
+    std = np.std(values) if len > 1 else 0.0
+    p5 = np.percentile(values, 5)
+    p95 = np.percentile(values, 95)
+    trend_slope = scipy.stats.linregress(range(len), values).slope
+      if len >= 3 else 0.0
+    observation_count = len(values)
+  Run CUSUM drift detection on key metrics (row_count, null_rate):
+    cusum_score = sum of (value - mean) / std for last 10 obs
+    If abs(cusum_score) > 5: set drift_detected=True in baseline
+  Save updated baseline to storage
+  Return {"updated": True, "training_count": count,
+          "drift_detected": drift_detected}
+
+get_baseline(self, pipeline_name: str, stage: str,
+             temporal_context: TemporalContext) -> Optional[Baseline]:
+  Retrieve baseline for pipeline/stage/stratum from storage
+  Return None if not found or if is_reliable is False
+    AND config says require_warm_baseline=True
+
+is_warm(self, pipeline_name: str) -> bool:
+  Count total snapshots for this pipeline across all strata
+  Return True if count >= config.warmup_runs (default 20)
+
+get_warmup_progress(self, pipeline_name: str) -> float:
+  Return min(snapshot_count / config.warmup_runs, 1.0)
+
+reset(self, pipeline_name: str, stage: str = None):
+  Delete all stored snapshots and baselines for this pipeline
+  If stage provided: delete only that stage
+  Log warning: "Baseline reset for {pipeline_name}"
+
+get_all_pipelines(self) -> list[dict]:
+  Return list of {pipeline_name, stage, training_count,
+  is_warm, last_seen, last_severity} for dashboard
+
+Stratum computation:
+  stratum = f"{temporal_context.day_of_week}_{temporal_context.hour_of_day // 4}"
+  This gives 42 strata (6 time windows × 7 days)
+  Minimum 3 observations per stratum before stats are reliable
+
+---
+---
+
+## PROMPT 6 — ANOMALY DETECTOR (core/detector.py)
+
+Create jasus-pulse/core/detector.py.
+
+AnomalyDetector class:
+
+__init__(self, config: Jasus-PulseConfig):
+  Store config
+  Default metric weights:
+    "row_count": 0.30
+    "total_null_rate": 0.20
+    "duration_seconds": 0.15
+    "error_count": 0.15
+    "schema_hash": 0.10
+    "rejection_count": 0.10
+  Per-pipeline weight overrides loaded from config
+
+score(self, snapshot: PipelineSnapshot,
+      baseline: Baseline) -> AnomalyResult:
+
+  If not baseline.is_reliable:
+    Return AnomalyResult with:
+      severity="NORMAL", composite_score=0.0,
+      baseline_reliable=False,
+      warmup_progress=baseline.warmup_progress,
+      top_contributors=[],
+      is_novel=False
+
+  Per-metric z-score:
+    For each metric in snapshot.metrics that has a baseline stat:
+      z = (current - baseline_mean) / baseline_std
+        if baseline_std > 0 else 0.0
+      z_clipped = max(-5.0, min(5.0, z))
+      anomaly_score = 1 / (1 + exp(-2 * (abs(z_clipped) - 2)))
+        (sigmoid centered at z=2, gives ~0.12 at z=2, ~0.88 at z=4)
+      direction = "above" if z > 0.1 else "below" if z < -0.1
+        else "unchanged"
+      Create MetricDeviation with all values
+
+  Special handling for schema_hash:
+    If current schema_hash != baseline schema_hash:
+      schema_deviation_score = 0.9
+      Add to per_metric_scores
+
+  Get per-pipeline weights from config override or defaults
+  Composite score = weighted average of per_metric_scores
+    Only include metrics that have both current and baseline values
+
+  Severity thresholds from config by pipeline sensitivity:
+    NORMAL: composite_score < warning_threshold
+    WARNING: warning_threshold <= composite_score < critical_threshold
+    CRITICAL: composite_score >= critical_threshold
+
+  Top contributors: sort MetricDeviations by anomaly score,
+    take top 3
+
+  is_novel: check if this exact combination of top 3 contributor
+    metric names has appeared in stored incident history
+    If not found: is_novel = True
+
+  Return complete AnomalyResult
+
+_sigmoid_score(self, z: float) -> float:
+  return 1 / (1 + math.exp(-2 * (abs(z) - 2)))
+
+---
+---
+
+## PROMPT 7 — AI EXPLAINER (ai/ modules)
+
+Create jasus-pulse/ai/base_explainer.py with abstract BaseExplainer:
+  abstract method explain(anomaly_result, pipeline_metadata) → Explanation
+  abstract property name: str
+
+Create jasus-pulse/ai/claude_explainer.py:
+
+ClaudeExplainer(BaseExplainer):
+
+  SYSTEM_PROMPT = """
+  You are a data pipeline reliability engineer analyzing an anomaly alert.
+
+  You are given:
+  - The top deviating metrics with current values, baseline values,
+    and deviation percentages
+  - Pipeline metadata (name, stage, schedule)
+
+  Your task is to explain what is happening and what to check first.
+
+  STRICT RULES:
+  1. Every number you cite MUST come from the data provided to you.
+     Do not invent or approximate numbers.
+  2. Your first sentence MUST state the most deviated metric by name
+     and its exact deviation percentage from the data.
+  3. Describe what this deviation likely means operationally
+     in one sentence.
+  4. Suggest ONE specific investigation step appropriate for
+     this type of pipeline and stage.
+  5. Do not speculate beyond what the metrics show.
+  6. Keep total response under 4 sentences.
+
+  Return ONLY valid JSON with no preamble or markdown:
+  {
+    "summary": "2-3 sentence explanation",
+    "primary_issue": "one sentence describing the main metric deviation",
+    "suggested_action": "one specific investigation step",
+    "confidence": 0.0-1.0
+  }
+  """
+
+  __init__(self, api_key: str = None, model: str = "claude-sonnet-4-6"):
+    Initialize Anthropic client
+    Load api_key from ANTHROPIC_API_KEY env if not provided
+
+  explain(self, anomaly_result: AnomalyResult,
+          pipeline_metadata: dict = None) -> Explanation:
+
+    Build user message as structured JSON:
+    {
+      "pipeline_name": ...,
+      "stage": ...,
+      "severity": ...,
+      "composite_score": ...,
+      "top_contributors": [
+        {
+          "metric": metric_name,
+          "current_value": ...,
+          "baseline_mean": ...,
+          "deviation_pct": ...,
+          "direction": ...
+        }
+      ]
+    }
+
+    Call Claude API with system prompt and user message
+    Parse JSON response
+    Run validation: extract all numbers from explanation text,
+      verify each appears in the input data
+      If validation fails: regenerate once with instruction
+        "Your previous response cited numbers not in the data.
+         Use only these exact values: {input_values}"
+      If second attempt also fails: fall back to template
+
+    Return Explanation with source="claude"
+
+    Handle all exceptions: API errors, JSON parse errors, timeouts
+    On any exception: fall back to template explainer silently
+    Never raise exceptions from this method
+
+  name property: return "claude"
+
+Create jasus-pulse/ai/template_explainer.py:
+
+TemplateExplainer(BaseExplainer):
+
+  explain(self, anomaly_result: AnomalyResult,
+          pipeline_metadata: dict = None) -> Explanation:
+
+    top = anomaly_result.top_contributors[0] if
+      anomaly_result.top_contributors else None
+
+    If top is None:
+      summary = f"Anomaly detected in {anomaly_result.pipeline_name}
+        at stage {anomaly_result.stage}. Score:
+        {anomaly_result.composite_score:.2f}."
+      suggested_action = "Review pipeline logs for the last run."
+    Else:
+      direction_word = "above" if top.direction == "above" else "below"
+      pct = abs(top.deviation_pct)
+      summary = (
+        f"{top.metric_name} is {pct:.0f}% {direction_word} baseline "
+        f"({top.current_value:.0f} vs baseline {top.baseline_mean:.0f}). "
+        f"Composite anomaly score: {anomaly_result.composite_score:.2f} "
+        f"({anomaly_result.severity})."
+      )
+      suggested_action = (
+        f"Check {anomaly_result.stage} stage of "
+        f"{anomaly_result.pipeline_name} pipeline. "
+        f"Verify source data for {top.metric_name} field."
+      )
+
+    Return Explanation with confidence=0.5, source="template"
+
+  name property: return "template"
+
+Create jasus-pulse/ai/__init__.py that exports:
+  get_explainer(provider: str, config) → BaseExplainer
+  Factory function returning the right explainer based on provider string
+  Falls back to TemplateExplainer if provider unavailable
+
+---
+---
+
+## PROMPT 8 — STORAGE LAYER (storage/ modules)
+
+Create jasus-pulse/storage/base.py with abstract BaseStorage:
+
+  Abstract methods:
+  - save_snapshot(snapshot: PipelineSnapshot)
+  - get_snapshots(pipeline_name, stage, stratum=None,
+                  days_back=90) → list[PipelineSnapshot]
+  - save_baseline(baseline: Baseline)
+  - get_baseline(pipeline_name, stage, stratum) → Optional[Baseline]
+  - save_anomaly_result(result: AnomalyResult)
+  - get_recent_anomalies(pipeline_name=None,
+                         hours_back=24) → list[AnomalyResult]
+  - save_explanation(explanation: Explanation)
+  - get_explanation(anomaly_result_id) → Optional[Explanation]
+  - save_alert_record(alert: AlertRecord)
+  - get_pipeline_names() → list[str]
+  - get_pipeline_stats(pipeline_name) → dict
+  - delete_pipeline_data(pipeline_name, stage=None)
+  - cleanup_old_data(retention_days=90)
+
+Create jasus-pulse/storage/sqlite.py:
+
+SQLiteStorage(BaseStorage):
+  Use SQLAlchemy 2.0 with SQLite backend
+  Tables:
+    snapshots: id, pipeline_name, stage, stratum, timestamp,
+      metrics_json, run_id, tags_json
+    baselines: id, pipeline_name, stage, stratum,
+      per_metric_stats_json, training_count, last_updated,
+      drift_detected
+    anomaly_results: id, pipeline_name, stage, timestamp,
+      composite_score, severity, top_contributors_json,
+      is_novel, baseline_reliable, run_id
+    explanations: id, anomaly_result_id, summary, primary_issue,
+      suggested_action, confidence, source, generated_at
+    alert_records: id, pipeline_name, severity, channel,
+      sent_at, acknowledged
+
+  __init__(self, db_path: str = "./jasus-pulse.db"):
+    Create engine, create all tables if not exist
+    Enable WAL mode for SQLite: PRAGMA journal_mode=WAL
+
+  All methods: use SQLAlchemy sessions with context managers
+  All JSON fields: serialize with json.dumps, deserialize with
+    json.loads, handle None gracefully
+
+  cleanup_old_data: DELETE FROM snapshots WHERE timestamp <
+    (now - retention_days). Run automatically on init if
+    last cleanup > 24 hours ago.
+
+---
+---
+
+## PROMPT 9 — CONNECTORS (connectors/ modules)
+
+Create jasus-pulse/connectors/base.py:
+
+BaseConnector abstract class:
+  __init__(self, pipeline_name: str, config_path: str = None):
+    Load Jasus-PulseConfig from config_path or default locations
+    Instantiate Jasus-PulseClient internally
+
+  Abstract methods:
+    on_pipeline_start(self, **kwargs)
+    on_pipeline_end(self, output=None, **kwargs) → AnomalyResult
+    on_stage_complete(self, stage: str, output=None,
+                      **kwargs) → Optional[AnomalyResult]
+    on_pipeline_failure(self, error: Exception, **kwargs)
+
+Create jasus-pulse/connectors/generic.py:
+
+GenericConnector(BaseConnector):
+
+  monitor decorator:
+    @sg.monitor(stage="full", key_columns=["id"])
+    def my_pipeline():
+      ...
+    Wraps function, times execution, collects metrics from
+    return value if it's a DataFrame, calls on_pipeline_end
+
+  Context manager:
+    with sg.track() as tracker:
+      tracker.checkpoint("extract", df=df1)
+      tracker.checkpoint("transform", df=df2)
+    Calls on_stage_complete at each checkpoint
+    Calls on_pipeline_end at context exit
+
+  on_pipeline_end: collect metrics from output if DataFrame,
+    else use timing and any manually provided metrics
+    Run full anomaly detection cycle
+    Return AnomalyResult
+
+Create jasus-pulse/connectors/databricks.py:
+
+DatabricksConnector(BaseConnector):
+  on_pipeline_end: auto-detect if output is Spark or pandas
+    DataFrame, use appropriate collection method
+  on_pipeline_start: optionally record Databricks job_run_id
+    from dbutils if available
+  Works in both notebook and Databricks Jobs context
+
+Create jasus-pulse/connectors/airflow.py:
+
+AirflowConnector(BaseConnector):
+  on_success_callback(context): Airflow callback function
+    Extract from context: task_id, dag_id, execution_date,
+    duration, return_value
+    Call on_pipeline_end with extracted metrics
+  on_failure_callback(context): record failure anomaly
+    High anomaly score for any task failure
+
+Create jasus-pulse/connectors/dbt.py:
+
+DbtConnector(BaseConnector):
+  parse_run_results(results_path: str) → list[AnomalyResult]:
+    Read target/run_results.json after dbt run
+    For each model node: extract timing, row_count from
+      adapter_response, status (success/error)
+    For each test node: extract pass/fail, failure count
+    Create PipelineSnapshot per model
+    Return list of AnomalyResults after detection
+
+  monitor_project(project_dir: str) → list[AnomalyResult]:
+    Find run_results.json in project_dir/target/
+    Call parse_run_results
+    Print summary with Rich table
+
+Create jasus-pulse/connectors/__init__.py that exports:
+  GenericConnector as Jasus-Pulse (primary user-facing class)
+  DatabricksConnector, AirflowConnector, DbtConnector
+  Helper function: get_connector(etl_type: str) → BaseConnector
+
+---
+---
+
+## PROMPT 10 — ALERT ROUTER (alerting/ modules)
+
+Create jasus-pulse/alerting/base.py:
+
+BaseAlerter abstract class:
+  __init__(self, config: dict):
+    Store config, initialize rate limiter
+
+  abstract send(self, anomaly_result: AnomalyResult,
+                explanation: Explanation, pipeline_name: str)
+
+  _is_rate_limited(self, pipeline_name: str) -> bool:
+    Check if we've sent too many alerts recently
+    Max 10 alerts per hour per pipeline (configurable)
+    30-minute cooldown after alert sent
+
+  _format_severity_emoji(self, severity: str) -> str:
+    "CRITICAL" → "🔴"
+    "WARNING"  → "🟡"
+    "NORMAL"   → "🟢"
+
+Create jasus-pulse/alerting/slack.py:
+
+SlackAlerter(BaseAlerter):
+  send: POST to webhook URL with Slack Block Kit payload
+  Block Kit format:
+    Header block: "{emoji} {severity} — {pipeline_name}/{stage}"
+    Section block: explanation.summary
+    Fields block:
+      Score: {composite_score:.0%}
+      Time: {timestamp}
+      Stage: {stage}
+    Section block for top 3 contributors:
+      "{metric}: {current:.0f} vs baseline {mean:.0f}
+       ({deviation_pct:+.0f}%)"
+    Actions block with 3 buttons:
+      "Acknowledge" (value: ack_{result_id})
+      "View Details" (url: dashboard URL if configured)
+      "Silence 1h" (value: silence_{result_id}_60)
+  On HTTP error: log warning, do not raise
+
+Create jasus-pulse/alerting/teams.py:
+
+TeamsAlerter(BaseAlerter):
+  send: POST Adaptive Card to Teams webhook
+  Same information as Slack but in Adaptive Card format
+  Color coding: attention (WARNING), attention+red (CRITICAL)
+
+Create jasus-pulse/alerting/pagerduty.py:
+
+PagerDutyAlerter(BaseAlerter):
+  send: only fires if severity == "CRITICAL"
+  POST to PagerDuty Events API v2
+  dedup_key: f"jasus-pulse_{pipeline_name}_{stage}_{date}"
+  routing_key: from config
+  payload: severity=critical, summary=explanation.primary_issue,
+    custom_details=top_contributors dict
+
+Create jasus-pulse/alerting/webhook.py:
+
+WebhookAlerter(BaseAlerter):
+  send: POST JSON payload to configured URL
+  Payload: complete AnomalyResult + Explanation as dict
+  Configurable headers (for auth tokens)
+  Retry 3 times with exponential backoff: 1s, 2s, 4s
+
+Create jasus-pulse/alerting/__init__.py:
+
+AlertRouter class:
+  __init__(self, config: Jasus-PulseConfig, storage):
+    Instantiate all configured alerters from config.alerting_channels
+
+  route(self, anomaly_result: AnomalyResult,
+        explanation: Explanation):
+    Skip if severity == "NORMAL"
+    Check global rate limit (max_alerts_per_hour)
+    For each alerter where anomaly_result.severity >=
+      alerter.severity_threshold:
+      Call alerter.send in try/except
+      Save AlertRecord to storage
+    Log routing summary with Rich
+
+---
+---
+
+## PROMPT 11 — MAIN ORCHESTRATOR (core/orchestrator.py)
+
+Create jasus-pulse/core/orchestrator.py.
+
+This is the central coordinator that ties everything together.
+
+Jasus-PulseClient class (also exposed as direct SDK):
+
+__init__(self, config_path: str = None,
+         pipeline_name: str = None):
+  Load config using ConfigLoader
+  Initialize: storage, collector, baseline_engine,
+    anomaly_detector, explainer, alert_router
+  Store pipeline_name as default if provided
+
+record(self, pipeline_name: str = None, stage: str = "full",
+       df=None, **metrics) -> AnomalyResult:
+  Main entry point for metric recording and anomaly detection.
+  1. Use self.pipeline_name if pipeline_name not provided
+  2. Collect metrics: if df provided, use collect_from_dataframe
+     else use collect(**metrics)
+  3. Store snapshot via storage
+  4. Update baseline via baseline_engine
+  5. Get baseline for current stratum
+  6. Score anomaly via detector
+  7. If anomaly_result.is_anomaly:
+     a. Generate explanation via explainer
+     b. Route alert via alert_router
+     c. Save explanation to storage
+  8. Save anomaly_result to storage
+  9. Return anomaly_result
+
+pipeline_start(self, pipeline_name: str = None, **metadata):
+  Record pipeline start event
+  Store start timestamp in memory for duration calculation
+
+pipeline_end(self, pipeline_name: str = None,
+             output=None, **metrics) -> AnomalyResult:
+  Calculate duration from stored start timestamp
+  Add duration_seconds to metrics
+  Call self.record()
+
+monitor(self, pipeline_name: str = None, stage: str = "full",
+        key_columns: list = None, sensitivity: str = None):
+  Decorator factory. Returns decorator that:
+  - Times the wrapped function
+  - Calls self.pipeline_start before execution
+  - Calls self.pipeline_end after execution with return value
+  - On exception: records failure event, re-raises
+
+get_status(self) -> dict:
+  Return dict of all tracked pipelines with their current status
+  Used by CLI status command
+
+Also create Jasus-Pulse class as convenience wrapper:
+  Same as Jasus-PulseClient but with context manager support:
+  __enter__: return PipelineTracker object
+  __exit__: call pipeline_end
+
+PipelineTracker class (returned by context manager):
+  checkpoint(self, stage: str, df=None, **metrics):
+    Call orchestrator.record for this stage
+    Return AnomalyResult
+
+Module-level convenience function:
+  monitor = Jasus-PulseClient().monitor
+  (instantiates a default client for the decorator shorthand)
+
+---
+---
+
+## PROMPT 12 — CLI (cli/main.py)
+
+Create jasus-pulse/cli/main.py using Click and Rich.
+
+@click.group()
+def cli(): pass
+
+@cli.command()
+def init():
+  Check if jasus-pulse.yaml exists, ask to overwrite if so
+  Copy default config/jasus-pulse.yaml to current directory
+  Create .env.example if not present
+  Initialize SQLite database (creates tables)
+  Print Rich panel with:
+    "Jasus-Pulse initialized successfully"
+    Next steps:
+    1. Add ANTHROPIC_API_KEY to .env
+    2. Import Jasus-Pulse in your pipeline code
+    3. Run: jasus-pulse status
+
+@cli.command()
+def status():
+  Load config and storage
+  Call storage.get_pipeline_names()
+  For each pipeline: get stats
+  Print Rich table with columns:
+    Pipeline | Stage | Last Run | Total Runs | Warm |
+    Last Score | Last Severity | Status
+  Color rows: red for CRITICAL, yellow for WARNING, green for NORMAL
+  Show warmup progress bar for pipelines not yet warm
+  If no pipelines: print "No pipelines tracked yet. Run your
+    pipeline with Jasus-Pulse to start monitoring."
+
+@cli.command()
+@click.argument("pipeline_name")
+@click.option("--stage", default=None)
+def baseline(pipeline_name, stage):
+  Load baseline data for pipeline
+  Print Rich table of per-metric stats:
+    Metric | Mean | Std | P5 | P95 | Trend | Observations
+  Show warmup progress if not warm
+  Show drift warning if drift_detected
+
+@cli.command()
+@click.option("--last", default="24h",
+              help="Time window: 1h, 6h, 24h, 7d")
+@click.option("--pipeline", default=None)
+@click.option("--severity", default=None,
+              type=click.Choice(["WARNING", "CRITICAL"]))
+def anomalies(last, pipeline, severity):
+  Parse time window string to timedelta
+  Query storage for anomalies in window
+  Filter by pipeline and severity if provided
+  Print Rich table:
+    Time | Pipeline | Stage | Score | Severity | Top Issue
+  Color by severity
+  Show count summary at bottom
+
+@cli.command()
+@click.argument("pipeline_name")
+@click.option("--stage", default=None)
+@click.confirmation_option(
+    prompt="This will delete all baseline data. Are you sure?")
+def reset_baseline(pipeline_name, stage):
+  Call storage.delete_pipeline_data
+  Print confirmation with Rich
+
+@cli.command()
+@click.option("--channel", default="all")
+def test_alert(channel):
+  Create fake CRITICAL AnomalyResult and Explanation
+  Route through AlertRouter
+  Print "Test alert sent to {channel}"
+  Print any errors encountered
+
+@cli.command()
+@click.option("--port", default=8080)
+@click.option("--host", default="127.0.0.1")
+def dashboard(port, host):
+  Print "Starting Jasus-Pulse dashboard at
+    http://{host}:{port}"
+  Import and start FastAPI server from api/server.py
+  uvicorn.run(app, host=host, port=port)
+
+@cli.command("dbt-monitor")
+@click.option("--project-dir", default=".")
+def dbt_monitor(project_dir):
+  Instantiate DbtConnector
+  Call monitor_project(project_dir)
+  Print results table
+
+---
+---
+
+## PROMPT 13 — FASTAPI DASHBOARD (api/server.py)
+
+Create jasus-pulse/api/server.py and jasus-pulse/api/routes.py.
+
+FastAPI app with these endpoints:
+
+GET /health:
+  Return {"status": "ok", "version": __version__,
+          "pipelines_tracked": count}
+
+GET /api/pipelines:
+  Return list of all tracked pipelines with stats
+  [{pipeline_name, stage, training_count, is_warm,
+    last_seen, last_severity, last_score}]
+
+GET /api/pipelines/{pipeline_name}/baseline:
+  Return baseline data for a pipeline
+  Query param: stage (optional)
+
+GET /api/pipelines/{pipeline_name}/anomalies:
+  Return recent anomalies for a pipeline
+  Query params: hours_back (default 24), severity filter
+
+GET /api/anomalies:
+  Return all recent anomalies across all pipelines
+  Query params: hours_back, pipeline, severity
+
+GET /api/anomalies/{result_id}/explanation:
+  Return explanation for a specific anomaly
+
+POST /api/anomalies/{result_id}/acknowledge:
+  Mark anomaly as acknowledged
+  Update alert_records
+
+GET /api/dashboard:
+  Return summary data for main dashboard:
+  {total_pipelines, warm_pipelines, recent_anomalies_count,
+   critical_count_24h, warning_count_24h,
+   top_anomalies: last 5 critical/warning with explanations}
+
+Add CORS middleware allowing all origins (for local development)
+Add request logging middleware
+Mount static files if static/ directory exists (for future UI)
+
+Also create a minimal HTML dashboard at GET /
+  Simple, no-JS required page showing:
+  - Pipeline status table
+  - Recent anomalies list
+  - Auto-refresh every 60 seconds via meta refresh tag
+  Use Jinja2 templates
+
+---
+---
+
+## PROMPT 14 — TESTS (tests/)
+
+Create comprehensive pytest test suite.
+
+tests/conftest.py:
+  Fixtures:
+  - config(): Returns default Jasus-PulseConfig
+  - storage(): Returns in-memory SQLite storage (":memory:")
+  - collector(config): Returns MetricCollector
+  - baseline_engine(storage, config): Returns BaselineEngine
+  - detector(config): Returns AnomalyDetector
+  - sample_df(): Returns pd.DataFrame with 1000 rows,
+    columns: id, amount, category, status, created_at
+    Include 2% null rate in amount column
+  - mock_claude_client(): Patches anthropic.Anthropic to return
+    preset JSON explanation without calling real API
+  - warmed_baseline(baseline_engine, collector):
+    Run 25 fake snapshots through baseline_engine to warm it up
+    Return the warmed baseline_engine
+
+tests/test_collector.py:
+  test_collect_basic_metrics: verify row_count, column_count,
+    schema_hash all collected from DataFrame
+  test_collect_null_rates: verify null_rate calculated correctly
+  test_collect_numeric_stats: verify mean, std, p5, p95 for
+    numeric columns
+  test_schema_hash_changes_on_schema_change: verify hash
+    changes when column added
+  test_schema_hash_stable_on_data_change: verify hash unchanged
+    when only data changes (same schema)
+  test_temporal_context_business_hours: verify is_business_hours
+    correct for Mon 10am (True) and Sat 3pm (False)
+  test_collection_never_raises: verify collect_from_dataframe
+    handles empty DataFrame, None, malformed input without raising
+
+tests/test_baseline.py:
+  test_warmup_period: verify is_warm returns False for 19 runs,
+    True for 20 runs
+  test_baseline_statistics: run 25 snapshots with known values,
+    verify computed mean and std correct to 2 decimal places
+  test_temporal_stratification: run snapshots in two different
+    strata, verify different baselines computed
+  test_drift_detection: inject abrupt drift (10x normal values),
+    verify drift_detected flag set in baseline
+  test_drift_does_not_update_baseline: verify that abrupt drift
+    observations do not shift the baseline mean significantly
+  test_baseline_persistence: save baseline to SQLite, reload
+    storage, verify baseline still present and correct
+  test_reset_clears_data: after reset, is_warm returns False
+
+tests/test_detector.py:
+  test_normal_behavior_scores_low: snapshot with values at
+    baseline mean should score below 0.3
+  test_large_deviation_scores_high: snapshot with values 5x
+    baseline mean should score above 0.75 (CRITICAL)
+  test_medium_deviation_warning: snapshot with values 2.5x
+    baseline mean should score WARNING (0.5-0.75)
+  test_unreliable_baseline_returns_normal: when baseline
+    is_reliable=False, always returns NORMAL
+  test_schema_change_detected: when schema_hash changes,
+    high anomaly score
+  test_top_contributors_sorted: verify top_contributors sorted
+    by score descending
+  test_is_novel_first_occurrence: novel failure mode
+    returns is_novel=True
+
+tests/test_explainer.py:
+  test_template_explainer_no_api: verify template explainer
+    works without any API key
+  test_template_cites_correct_values: verify numbers in
+    template output match input metric values
+  test_claude_explainer_mock: with mock client, verify
+    Explanation returned with correct fields
+  test_fallback_on_api_error: verify falls back to template
+    when API raises exception
+  test_validation_rejects_hallucinated_numbers: create mock
+    that returns explanation with wrong numbers, verify
+    validation catches it and falls back to template
+
+tests/test_connectors.py:
+  test_decorator_does_not_change_return_value: verify
+    @sg.monitor() decorated function returns same value
+  test_decorator_times_execution: verify duration_seconds
+    in collected metrics
+  test_context_manager_multiple_checkpoints: verify each
+    checkpoint creates a separate snapshot
+  test_generic_connector_with_dataframe: verify DataFrame
+    metrics auto-collected through connector
+  test_dbt_connector_parses_run_results: create sample
+    run_results.json, verify DbtConnector parses correctly
+
+Run with: pytest tests/ -v --tb=short --cov=jasus-pulse
+Target: 80%+ coverage
+Print "Jasus-Pulse test suite complete ✓" at end
+
+---
+---
+
+## PROMPT 15 — README.md
+
+Create README.md for github.com/suhasgr09/jasus-pulse.
+
+Header:
+  # ◉ Jasus-Pulse
+  ### ETL-Agnostic Anomaly Detection for Data Pipelines
+  Badges: PyPI version | Python 3.12+ | MIT License | Tests
+
+One-paragraph description:
+  Jasus-Pulse is an open source Python library that plugs into
+  any ETL pipeline with 2 lines of code, learns what normal
+  behavior looks like, and automatically detects anomalies —
+  without requiring threshold configuration. Built on production
+  experience monitoring financial transaction pipelines at
+  national scale.
+
+Why Jasus-Pulse section:
+  Problem: threshold monitoring only catches failures you anticipated
+  Solution: behavioral baseline learning detects novel failures
+  Differentiator table vs alternatives:
+    | Tool | Requires config | Novel failures | Self-hosted | Free |
+    |---|---|---|---|---|
+    | Jasus-Pulse | No | Yes | Yes | Yes |
+    | Grafana/Datadog | Yes (thresholds) | No | Yes | No |
+    | Great Expectations | Yes (tests) | No | Yes | Yes |
+    | Monte Carlo | Yes | Partial | No (SaaS) | No |
+
+Quick install:
+  pip install jasus-pulse
+  Or with connectors: pip install jasus-pulse[databricks]
+
+3 usage examples with full code:
+  1. Decorator (5 lines of code)
+  2. Context manager with checkpoints
+  3. Direct SDK
+
+Supported ETL tools table:
+  Databricks, Apache Airflow, dbt, AWS Glue, Prefect,
+  Plain Python/pandas (any ETL that produces DataFrames)
+
+How it works (3 steps):
+  1. Learn: records metrics for 20 runs, builds behavioral baseline
+  2. Detect: scores each new run against learned baseline
+  3. Explain: Claude generates natural language explanation
+
+Configuration example (jasus-pulse.yaml snippet)
+
+CLI commands table
+
+Alert channels: Slack, Teams, PagerDuty, email, webhook
+
+Research basis:
+  "This library is the reference implementation for:"
+  Gorur Ravi Kumar, S. (2026). Agentic Data Pipeline Monitoring:
+  A Multi-Agent Architecture for Anomaly Detection in Financial
+  Transaction Systems. [link once published]
+
+Author:
+  Suhas Gorur Ravi Kumar — Data Architect
+  github.com/suhasgr09
+
+License: MIT
+
+---
+---
+
+## BUILD ORDER AND TESTING CHECKPOINTS
+
+Run these commands after each prompt to verify before continuing:
+
+After Prompt 1 (structure):
+  python -c "import jasus_pulse; print(jasus-pulse.__version__)"
+
+After Prompt 2 (models):
+  python -c "from jasus_pulse.models import PipelineSnapshot;
+  s = PipelineSnapshot(pipeline_name='test', stage='extract',
+  metrics={'row_count': 100}); print(s.snapshot_id)"
+
+After Prompt 3 (config):
+  python -c "from jasus_pulse.config import Jasus-PulseConfig;
+  c = Jasus-PulseConfig.load(); print(c.warmup_runs)"
+
+After Prompt 4 (collector):
+  python -c "
+  import pandas as pd
+  from jasus_pulse.core.collector import MetricCollector
+  from jasus_pulse.config import Jasus-PulseConfig
+  c = MetricCollector(Jasus-PulseConfig.load())
+  df = pd.DataFrame({'a': [1,2,3], 'b': [None,2,3]})
+  s = c.collect_from_dataframe(df, 'test', 'extract')
+  print(s.metrics['row_count'], s.metrics['total_null_rate'])
+  "
+
+After Prompt 8 (storage):
+  python -c "
+  from jasus_pulse.storage.sqlite import SQLiteStorage
+  s = SQLiteStorage(':memory:')
+  print('Storage OK:', s.get_pipeline_names())
+  "
+
+After Prompt 11 (orchestrator):
+  jasus-pulse init
+  python examples/quickstart.py
+
+After Prompt 12 (CLI):
+  jasus-pulse --help
+  jasus-pulse status
+
+After Prompt 13 (API):
+  jasus-pulse dashboard &
+  curl http://localhost:8080/health
+
+After Prompt 14 (tests):
+  pytest tests/ -v --tb=short
+  (all tests should pass)
+
+---
+---
+
+## QUICK START EXAMPLE (examples/quickstart.py)
+
+Create examples/quickstart.py:
+
+from jasus_pulse import Jasus-Pulse
+import pandas as pd
+import numpy as np
+
+sg = Jasus-Pulse(pipeline_name="quickstart_demo")
+
+@sg.monitor(stage="full")
+def run_example_pipeline():
+    """Simulates a data pipeline that Jasus-Pulse monitors."""
+    df = pd.DataFrame({
+        "transaction_id": range(1000),
+        "amount": np.random.lognormal(4, 1, 1000),
+        "category": np.random.choice(["payment", "refund",
+                                       "transfer"], 1000),
+        "status": np.random.choice(["success", "failed"],
+                                    1000, p=[0.97, 0.03])
+    })
+    return df
+
+if __name__ == "__main__":
+    print("Running pipeline 25 times to build baseline...")
+    for i in range(25):
+        result = run_example_pipeline()
+        print(f"Run {i+1}: {result.severity} "
+              f"(score: {result.composite_score:.2f})")
+
+    print("\nNow injecting an anomaly...")
+    # Manually inject bad metrics to trigger anomaly
+    client = sg._client
+    from jasus_pulse.models import PipelineSnapshot
+    bad_snapshot = client.collector.collect(
+        pipeline_name="quickstart_demo",
+        stage="full",
+        row_count=50,       # Should be ~1000
+        total_null_rate=0.3, # Should be ~0
+        duration_seconds=120 # Should be fast
+    )
+    result = client.record("quickstart_demo", "full",
+                           **bad_snapshot.metrics)
+    print(f"\nAnomaly result: {result.severity}")
+    print(f"Score: {result.composite_score:.2f}")
+    if result.top_contributors:
+        top = result.top_contributors[0]
+        print(f"Top issue: {top.metric_name} is "
+              f"{abs(top.deviation_pct):.0f}% "
+              f"{top.direction} baseline")
+
+---
+---
+
+## TOTAL ESTIMATED BUILD TIME
+
+| Prompt | Component | Time |
+|--------|-----------|------|
+| 1 | Project structure | 5 min |
+| 2 | Data models | 10 min |
+| 3 | Config loader | 10 min |
+| 4 | Metric collector | 15 min |
+| 5 | Baseline engine | 20 min |
+| 6 | Anomaly detector | 15 min |
+| 7 | AI explainer | 15 min |
+| 8 | Storage layer | 15 min |
+| 9 | Connectors | 20 min |
+| 10 | Alert router | 15 min |
+| 11 | Orchestrator | 15 min |
+| 12 | CLI | 15 min |
+| 13 | FastAPI dashboard | 15 min |
+| 14 | Tests | 15 min |
+| 15 | README | 10 min |
+
+Total: ~3.5 hours with GitHub Copilot

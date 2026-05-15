@@ -1,0 +1,35 @@
+[project]
+name = "jasus-pulse"
+version = "0.1.0"
+description = "ETL-agnostic anomaly detection for data pipelines"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+dependencies = [
+  "pandas>=2.0",
+  "numpy>=1.25",
+  "scipy>=1.11",
+  "anthropic>=0.25",
+  "fastapi>=0.100",
+  "uvicorn",
+  "pyyaml",
+  "click",
+  "rich",
+  "sqlalchemy>=2.0",
+  "pydantic>=2.0",
+  "python-dotenv",
+  "httpx"
+]
+
+[project.optional-dependencies]
+databricks = ["databricks-sdk"]
+airflow = ["apache-airflow>=2.7"]
+dbt = ["dbt-core>=1.7"]
+postgres = ["psycopg2-binary"]
+all = ["databricks-sdk", "apache-airflow>=2.7", "dbt-core>=1.7", "psycopg2-binary"]
+
+[project.scripts]
+"jasus-pulse" = "jasus_pulse.cli.main:cli"
+
+[tool.setuptools.packages.find]
+exclude = ["config", "examples", "tests"]

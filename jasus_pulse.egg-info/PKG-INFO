@@ -1,0 +1,62 @@
+Metadata-Version: 2.4
+Name: jasus-pulse
+Version: 0.1.0
+Summary: ETL-agnostic anomaly detection for data pipelines
+License: MIT License
+        
+        Copyright (c) 2026 Suhas Gorur Ravi Kumar
+        
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the "Software"), to deal
+        in the Software without restriction, including without limitation the rights
+        to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+        copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+        
+        The above copyright notice and this permission notice shall be included in all
+        copies or substantial portions of the Software.
+        
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+        IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+        FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+        AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+        LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+        OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+        SOFTWARE.
+        
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: pandas>=2.0
+Requires-Dist: numpy>=1.25
+Requires-Dist: scipy>=1.11
+Requires-Dist: anthropic>=0.25
+Requires-Dist: fastapi>=0.100
+Requires-Dist: uvicorn
+Requires-Dist: pyyaml
+Requires-Dist: click
+Requires-Dist: rich
+Requires-Dist: sqlalchemy>=2.0
+Requires-Dist: pydantic>=2.0
+Requires-Dist: python-dotenv
+Requires-Dist: httpx
+Provides-Extra: databricks
+Requires-Dist: databricks-sdk; extra == "databricks"
+Provides-Extra: airflow
+Requires-Dist: apache-airflow>=2.7; extra == "airflow"
+Provides-Extra: dbt
+Requires-Dist: dbt-core>=1.7; extra == "dbt"
+Provides-Extra: postgres
+Requires-Dist: psycopg2-binary; extra == "postgres"
+Provides-Extra: all
+Requires-Dist: databricks-sdk; extra == "all"
+Requires-Dist: apache-airflow>=2.7; extra == "all"
+Requires-Dist: dbt-core>=1.7; extra == "all"
+Requires-Dist: psycopg2-binary; extra == "all"
+Dynamic: license-file
+
+# Jasus-Pulse
+
+ETL-agnostic anomaly detection for data pipelines.
+
+Jasus-Pulse learns normal pipeline behavior, detects anomalies automatically, and routes alerts through modern observability channels.
